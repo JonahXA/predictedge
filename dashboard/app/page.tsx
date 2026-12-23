@@ -104,7 +104,7 @@ const data = raw as unknown as {
                    brier_model: number; brier_market: number; d_brier: number; forecast_mae: number }[];
   reliability?: { series: string; bin_mid: number; predicted: number; observed: number; n: number }[];
   modal_hit?: { model: number; market: number };
-  live: { open: Forecast[]; resolved: Forecast[]; summary: { events: number; brier_model: number; brier_market: number } | null };
+  live: { open: Forecast[]; resolved: Forecast[]; summary: { events: number; excluded_events?: number; brier_model: number; brier_market: number } | null };
 };
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
@@ -545,6 +545,17 @@ export default function Home() {
               <div className="label">Brier — market (live)</div>
             </div>
           </div>
+        )}
+        {!!data.live.summary?.excluded_events && (
+          <p className="sub">
+            {data.live.summary.excluded_events.toLocaleString("en-US")} low-temperature events are
+            left out: a bug fixed in December 2026 forecast them from the daily high. The issued
+            rows are still in the repository, with{" "}
+            <a href="https://github.com/JonahXA/predictedge/blob/main/reports/LIVE-2026-12.md">
+              the full account
+            </a>
+            .
+          </p>
         )}
         {data.live.open.length === 0 ? (
           <p className="empty">No open forecasts right now — the next batch is issued after the daily ingest.</p>

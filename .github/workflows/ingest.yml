@@ -14,6 +14,7 @@ on:
 
 permissions:
   contents: write
+  actions: write  # to dispatch the dashboard deploy after committing
 
 jobs:
   ingest:
@@ -27,6 +28,7 @@ jobs:
       - run: predictedge ingest
       - run: predictedge forecast
       - name: Commit archive updates
+        id: commit
         run: |
           git config user.name "predictedge-bot"
           git config user.email "actions@users.noreply.github.com"
@@ -34,3 +36,11 @@ jobs:
           git diff --cached --quiet && exit 0
           git commit -m "ingest: archive update $(date -u +%F)"
           git push
+          echo "committed=true" >> "$GITHUB_OUTPUT"
+      # Pushes made with GITHUB_TOKEN do not trigger other workflows, so the
+      # dashboard froze at the last human push (2026-07-28). Deploy explicitly.
+      - name: Deploy the refreshed dashboard
+        if: steps.commit.outputs.committed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --ref main -R "$GITHUB_REPOSITORY"

@@ -86,6 +86,13 @@ def _live() -> dict:
     resolved = m[m["result"].notna()].copy()
     open_ = m[m["result"].isna()].copy()
 
+    # v2 forecast daily lows from the daily high. Those rows stay in the
+    # record, but averaging them in would score a bug, not the model.
+    broken = (resolved["model"] == "ensemble-spread-v2") & resolved["series"].map(
+        lambda s: WEATHER_SERIES[s]["kind"] == "low")
+    excluded = int(resolved.loc[broken, "event_ticker"].nunique())
+    resolved = resolved[~broken].copy()
+
     summary = None
     if not resolved.empty:
         hit = (resolved["result"] == "yes").to_numpy(float)
@@ -94,6 +101,7 @@ def _live() -> dict:
         summary = {
             "events": int(resolved["event_ticker"].nunique()),
             "bins": int(len(resolved)),
+            "excluded_events": excluded,
             "brier_model": round(float(((resolved["p_model"] - hit) ** 2).sum()
                                        / resolved["event_ticker"].nunique()), 4),
             "brier_market": round(float(((p_mkt - hit) ** 2).sum()
