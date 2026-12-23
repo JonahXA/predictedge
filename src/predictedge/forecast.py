@@ -27,34 +27,40 @@ from .weather import ENSEMBLE_MODELS, drop_duplicate_members
 # The live model mirrors the best backtested variant: multi-model mean
 # with spread-conditional sigma. Recorded in every issued row so the
 # pre-registered record stays interpretable across model changes.
-MODEL_TAG = "ensemble-spread-v2"
+#
+# v2 forecast every daily-LOW market from the daily HIGH: both the live
+# request and the error history ignored the series' kind. v3 fixes that.
+# v2 low-temperature rows stay in the record as issued, but they measure
+# the bug, not the model. See reports/LIVE-2026-12.md.
+MODEL_TAG = "ensemble-spread-v3"
 
 LIVE_FORECAST = "https://api.open-meteo.com/v1/forecast"
 
 
-def _live_members(lat: float, lon: float, tz: str) -> pd.DataFrame:
-    """Live multi-model forecasts of the daily high, one column per NWP
-    member, indexed by date.
+def _live_members(lat: float, lon: float, tz: str, kind: str = "high") -> pd.DataFrame:
+    """Live multi-model forecasts of the daily extreme (`kind` is "high" or
+    "low"), one column per NWP member, indexed by date.
 
     Unlike the backtest — which is capped at `previous_day1` because that
     is the shortest lead the archive exposes — the live path may use each
     model's *current* run. Nothing has resolved yet, so there is no leak,
     and issued forecasts are therefore built on fresher data than the
     backtest could measure."""
+    var = "temperature_2m_max" if kind == "high" else "temperature_2m_min"
     d = get_json(LIVE_FORECAST, {
-        "latitude": lat, "longitude": lon, "daily": "temperature_2m_max",
+        "latitude": lat, "longitude": lon, "daily": var,
         "temperature_unit": "fahrenheit", "timezone": tz, "forecast_days": 3,
         "models": ",".join(ENSEMBLE_MODELS),
     }, refresh=True)
     daily = d["daily"]
     idx = [date.fromisoformat(t) for t in daily["time"]]
     cols = {
-        k.replace("temperature_2m_max_", ""): v
+        k.replace(f"{var}_", ""): v
         for k, v in daily.items()
-        if k.startswith("temperature_2m_max")
+        if k.startswith(var)
     }
     if not cols:  # single-model response shape
-        cols = {"default": daily["temperature_2m_max"]}
+        cols = {"default": daily[var]}
     return drop_duplicate_members(pd.DataFrame(cols, index=idx).dropna(how="all"))
 
 
@@ -73,7 +79,8 @@ def _error_state(series_ticker: str, today: date) -> ErrorState:
         return state
     cfg = WEATHER_SERIES[series_ticker]
     members = weather.ensemble_highs(cfg["lat"], cfg["lon"], cfg["tz"],
-                                     officials.index.min(), officials.index.max())
+                                     officials.index.min(), officials.index.max(),
+                                     kind=cfg["kind"])
     mean, spread = members.mean(axis=1), members.std(axis=1, ddof=0)
     for d, official in officials.items():
         if d in mean.index and pd.notna(mean[d]):
@@ -115,8 +122,8 @@ def run() -> pd.DataFrame:
             if col not in ms:
                 ms[col] = float("nan")
             ms[col] = pd.to_numeric(ms[col], errors="coerce")
-        members = _live_members(cfg["lat"], cfg["lon"], cfg["tz"])
-        highs = members.mean(axis=1)
+        members = _live_members(cfg["lat"], cfg["lon"], cfg["tz"], cfg["kind"])
+        centers = members.mean(axis=1)
         spreads = members.std(axis=1, ddof=0)
         state = _error_state(st, today)
         # Pure day-ahead issuance, matching the backtest design: only
@@ -126,10 +133,10 @@ def run() -> pd.DataFrame:
         local_today = datetime.now(ZoneInfo(cfg["tz"])).date()
         for ev, g in ms.groupby("event_ticker"):
             ev_date = market.event_date(ev)
-            if ev_date <= local_today or ev_date not in highs.index or pd.isna(highs[ev_date]):
+            if ev_date <= local_today or ev_date not in centers.index or pd.isna(centers[ev_date]):
                 continue
             g = g.sort_values(["floor_strike", "cap_strike"], na_position="first")
-            mu = float(highs[ev_date]) + state.bias
+            mu = float(centers[ev_date]) + state.bias
             spread = float(spreads[ev_date]) if pd.notna(spreads[ev_date]) else None
             sigma = state.sigma_for(spread)
             bins = list(zip(g["strike_type"], g["floor_strike"], g["cap_strike"]))
