@@ -220,6 +220,10 @@ These are not four scattered nulls; they are one coherent finding. **Kalshi's we
 
 The economics series remain structurally the most attractive target, because a scheduled BLS/BEA release has no overnight model run to lose a race to. But a survey of every daily and weekly Economics series found the best candidate has **58 resolved events** against the 2,725 that got weather to p < 0.0001. That study is premature, not impossible, so those series are now archived daily and the question is deferred rather than guessed at.
 
+## Live record: the market still wins, and scoring it exposed our own bug
+
+Scored in December 2026 ([full report](reports/LIVE-2026-12.md)): on 2,739 live daily-high events the model trails the market by +0.131 Brier (95% CI [+0.114, +0.148]). All 2,727 live daily-low forecasts issued before v3 are invalid, because the live forecaster used the daily high for them. The backtest above is unaffected. Corrected after the fact, the model still loses on both.
+
 ## Dashboard
 
 **[jonahxa.github.io/predictedge](https://jonahxa.github.io/predictedge/)**
